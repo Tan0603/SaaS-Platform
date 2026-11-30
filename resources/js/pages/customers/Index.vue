@@ -124,7 +124,13 @@ function restore(customer: CustomerRow) {
                                         <Button v-if="customer.invoices_count === 0" size="sm" variant="destructive" @click="forceDelete(customer)">
                                             Delete
                                         </Button>
-                                        <Button v-else size="sm" variant="outline" title="Has invoices: archive keeps their history" @click="archive(customer)">
+                                        <Button
+                                            v-else
+                                            size="sm"
+                                            variant="outline"
+                                            title="Has invoices: archive keeps their history"
+                                            @click="archive(customer)"
+                                        >
                                             Archive
                                         </Button>
                                     </template>

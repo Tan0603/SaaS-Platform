@@ -20,9 +20,9 @@ How to use this file:
 | 6 — Overdue & scheduler | ✅ Done | Overdue scope/accessor/filter/badge (`OverdueLogicTest`), `invoices:mark-overdue` (refuses to run without a tenant), scheduled via `tenants:run` daily 00:05 (`schedule:list` verified), `MarkOverdueInvoicesTest` (2 tenants, twice, no tenant, schedule). Not committed yet |
 | 7 — Queued emails | ✅ Done | `SendInvoiceEmail` job (idempotent via `invoice_email_logs`, `tries`/`backoff`, `ShouldBeUnique` kept with tenant-scoped id), issued + overdue mailables, dispatched `afterCommit` from `IssueInvoiceAction`, email history panel on invoice page, `SendInvoiceEmailTest` (real-queue tenant context). 185 tests green. Not committed yet |
 | 8 — Dashboard & cache | ✅ Done | `DashboardStatsService` (one `FILTER` query, tenant-scoped payments sub-select, PHP-bound dates), `DashboardCache` (per-tenant via CacheTenancyBootstrapper, dated key, 600 s, forget today's key), Invoice/Payment observers (`afterCommit` flush) + explicit flush in `invoices:mark-overdue`, `DashboardController`, 4-card `Dashboard.vue` with empty state. `Feature/Dashboard/DashboardTest` (19 tests; uses the real Redis store with a test prefix). 203 tests / 1478 assertions green; Pint + build OK. Performance with seed data waits for Phase 10. Not committed yet |
-| 9 — Reports | ⬜ | |
-| 10 — Seed & performance | ⬜ | |
-| 11 — Hardening & docs | ⬜ | |
+| 9 — Reports | ✅ Done | `SalesReport`, `OutstandingInvoicesReport` (aging), `CustomerSummaryReport` (pure SQL aggregates, tenant-scoped), FormRequests, three Vue pages with filters and loading/error/empty states; `Feature/Reports/ReportsTest` (25 tests) |
+| 10 — Seed & performance | ✅ Done | `PerformanceSeeder` (chunked bulk inserts, ~515 customers / 5,060 invoices / 15.4k items / 4.7k payments per tenant, 9.3 s for 2 tenants), `app:check-consistency` (13 set-based checks, exit 1 on any bad row), `PerformanceSeederTest` (9 tests). All checks 0; every page < 150 ms wall with OPcache, cached dashboard 6 ms app time; no index added (details in `docs/ARCHITECTURE.md` Performance). Not committed yet |
+| 11 — Hardening & docs | ✅ Done | `CrossTenantRoutesTest` (every id route + body ids + dashboard/report amounts, route list asserted), §1.6 walkthrough (all pass, no leak found), `vue-tsc` 19 -> 0 errors, Prettier clean, report error banners, dead code removed, README, final `docs/ERD.md`, `docs/ARCHITECTURE.md` (tenancy, layers, locking added), fresh-clone check. 252 tests green |
 
 ---
 
@@ -150,14 +150,16 @@ The browser may show a live total preview, but the server **ignores any totals s
 
 ## 1.6 Automatic-fail guardrails (check at every review)
 
-- [ ] No cross-tenant access: every model uses `BelongsToTenant`; another tenant's ID returns 404
-- [ ] Validation `exists` rules are tenant-scoped (a plain `exists:customers,id` rule queries the table directly and **bypasses** the Eloquent scope)
-- [ ] Overpayment is impossible (3 layers above)
-- [ ] Invoice totals always recalculated on the server
-- [ ] Only `Invoice::recalculatePaymentState()` writes `status` / `amount_paid_cents`
-- [ ] Drafts, void invoices and voided payments are excluded from every total (1.8)
-- [ ] Queued jobs run in the correct tenant (`QueueTenancyBootstrapper`)
-- [ ] The scheduler runs per tenant (`tenants:run`)
+- [x] No cross-tenant access: every model uses `BelongsToTenant`; another tenant's ID returns 404
+- [x] Validation `exists` rules are tenant-scoped (a plain `exists:customers,id` rule queries the table directly and **bypasses** the Eloquent scope)
+- [x] Overpayment is impossible (3 layers above)
+- [x] Invoice totals always recalculated on the server
+- [x] Only `Invoice::recalculatePaymentState()` writes `status` / `amount_paid_cents`
+- [x] Drafts, void invoices and voided payments are excluded from every total (1.8)
+- [x] Queued jobs run in the correct tenant (`QueueTenancyBootstrapper`)
+- [x] The scheduler runs per tenant (`tenants:run`)
+
+*(Phase 11 walkthrough: all eight items verified in code and tests; see `CrossTenantRoutesTest`, `SendInvoiceEmailTest`, `MarkOverdueInvoicesTest`, `PaymentConcurrencyTest`.)*
 
 ## 1.7 Fixed technical decisions
 
@@ -841,9 +843,9 @@ Every number comes from `SUM` / `COUNT` in the database (spec: "reports must not
 6. Time every list, dashboard and report page with the seed loaded: target **< 300 ms** server time (Laravel debug log or `curl -w '%{time_total}'`), dashboard **< 50 ms** when cached.
 
 **Exit criteria**
-- [ ] `php artisan db:seed --class=PerformanceSeeder` finishes in under ~1 minute
-- [ ] Consistency check returns 0 bad rows · no lazy-loading errors
-- [ ] Every page < 300 ms with seed data · `EXPLAIN ANALYZE` shows index scans (no `Seq Scan` on invoices/payments) · §1.9 rules P1–P11 hold
+- [x] `php artisan db:seed --class=PerformanceSeeder` finishes in under ~1 minute (9.3 s)
+- [x] Consistency check returns 0 bad rows · no lazy-loading errors
+- [ ] Every page < 300 ms with seed data (met: <= 150 ms wall with OPcache) · `EXPLAIN ANALYZE` shows index scans (filters, sorts and pagination do; the remaining `Seq Scan`s are whole-tenant aggregates reading ~90 % of the rows, chosen correctly by the planner) · §1.9 rules P1–P11 hold (P11 config caching/OPcache documented, not run in a production setup)
 
 ---
 
@@ -860,8 +862,8 @@ Every number comes from `SUM` / `COUNT` in the database (spec: "reports must not
 6. Fresh clone → follow the README → everything works.
 
 **Exit criteria**
-- [ ] `php artisan test` all green · `npm run build` succeeds
-- [ ] Fresh-clone setup works by following only the README
+- [x] `php artisan test` all green (252 tests) · `npm run build` succeeds · Pint, `vue-tsc --noEmit` (0 errors) and Prettier clean
+- [x] Fresh-clone setup works by following only the README (composer install, npm install, key:generate, build, `migrate --seed`, PerformanceSeeder, `app:check-consistency` verified in a copy of the working tree against a throwaway database; 252 tests green in the clone too. Only finding: on Windows a very long clone path made Composer truncate vendor file names, so the README now says to clone into a short path)
 
 ---
 

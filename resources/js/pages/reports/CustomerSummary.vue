@@ -92,6 +92,10 @@ function arrow(key: string): string {
                 Issued invoices per customer. Leave the dates empty for all time. Overdue is the unpaid balance of invoices past their due date.
             </p>
 
+            <div v-if="loadError" role="alert" class="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800">
+                The report could not be loaded. Check the filters and try again.
+            </div>
+
             <div class="flex flex-wrap items-start gap-3">
                 <label class="grid gap-1 text-sm">
                     Issued from

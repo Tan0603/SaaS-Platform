@@ -2,6 +2,61 @@
 
 Short design notes for the SaaS accounting system. Section numbers refer to [PLAN.md](../PLAN.md).
 
+Contents: tenancy, request flow and layers, payments and locking, overdue, queued jobs, email idempotency, scheduler,
+dashboard caching, reports, performance. The table definitions are in [ERD.md](ERD.md).
+
+## Multi-tenancy
+
+- **Model:** `stancl/tenancy` in single-database mode. Every business table has a `tenant_id` column, and every business
+  model (`Customer`, `Invoice`, `InvoiceItem`, `Payment`, `InvoiceEmailLog`, `User`) uses `BelongsToTenant`: a global scope
+  adds `WHERE tenant_id = <current tenant>` to every Eloquent query and relationship, and fills `tenant_id` on create.
+- **Identification:** there is one site and one login page. After login, the `InitializeTenancyByUser` middleware reads
+  `users.tenant_id` and initialises tenancy. It is prepended **before** `SubstituteBindings`, so route model binding
+  (`{customer}`, `{invoice}`, `{payment}`) already carries the tenant scope: another company's id is a plain 404.
+  Guest routes (login) run without tenancy so the login lookup can find any user; `users.email` is globally unique.
+- **Validation:** `exists` / `unique` rules query the table directly and bypass the Eloquent scope, so each one adds
+  `->where('tenant_id', tenant('id'))` (customer on an invoice, report customer filter, customer email uniqueness).
+- **Raw SQL:** the few joins and sub-selects (customer summary, top customers chart, dashboard payments sub-select)
+  repeat the tenant condition explicitly or start from a scoped model.
+- **Jobs, scheduler, cache:** see the sections below (`QueueTenancyBootstrapper`, `tenants:run`, `CacheTenancyBootstrapper`).
+- **Proof:** `tests/Feature/Tenancy/CrossTenantRoutesTest.php` calls every route that takes an id with another tenant's ids
+  and expects 404 (it fails if a new parameterised route is added without being covered), and checks that the other
+  tenant's rows are unchanged and that dashboard and reports never contain its amounts. `TenantIsolationTest`,
+  `SendInvoiceEmailTest` and `MarkOverdueInvoicesTest` cover models, jobs and the scheduler.
+
+## Request flow and layers
+
+```
+route (auth + InitializeTenancyByUser)
+  -> Controller        thin: authorize (Policy), call one Action or Service, return an Inertia page or redirect
+  -> FormRequest       validation only; tenant-scoped exists/unique; money strings checked, never floats
+  -> Data object       typed input (money converted to integer cents)
+  -> Action            ONE business write inside DB::transaction (row lock when money moves)
+  -> Service           calculations (InvoiceCalculator) and read-only SQL (dashboard, reports)
+  -> Model             BelongsToTenant, scopes, accessors, recalculatePaymentState()
+  -> PostgreSQL        FKs, UNIQUE and CHECK constraints are the last line of defence
+after commit: Observers flush the dashboard cache; the issue action dispatches the email job
+```
+
+The server always recalculates line totals, subtotal and total from the items (`InvoiceCalculator`); totals sent by the
+browser are not even in the validated input.
+
+## Payments and locking
+
+Overpayment is blocked in three layers:
+
+1. **Validation** (`StorePaymentRequest`): friendly field error from the stored balance (can be stale).
+2. **Locked check** (`RecordPaymentAction`): inside `DB::transaction`, the invoice row is read with `lockForUpdate()`, the
+   paid amount is re-summed from non-voided payments, and the new amount is compared with the real balance. A concurrent
+   payment on the same invoice waits for the lock and then sees the updated balance. Only issued, unpaid invoices accept
+   payments. `VoidPaymentAction` takes the locks in the same order (invoice first, then payment), so they cannot deadlock.
+3. **Database:** `CHECK (amount_paid_cents BETWEEN 0 AND total_cents)` and `CHECK (amount_cents > 0)` reject anything the
+   code missed. `PaymentConcurrencyTest` races two payments and attacks the constraint directly.
+
+`amount_paid_cents` and `status` are written by one method only, `Invoice::recalculatePaymentState()`, which sums the
+non-voided payments from the database (never trusts the stored copy). Payments are voided (`voided_at`), never deleted,
+and an invoice with active payments cannot be edited or voided.
+
 ## Why "overdue" is computed, not stored
 
 An invoice has two independent fields:
@@ -51,7 +106,7 @@ filter returns exactly the rows that show the Overdue badge.
 
 ### What the daily job is for
 
-The scheduled command (Phase 6/7) never decides what is overdue. It runs once per tenant, asks
+The scheduled command never decides what is overdue. It runs once per tenant, asks
 `Invoice::overdue()` the same question as everyone else, and for invoices not yet notified it records
 `overdue_notified_at` and queues a reminder email. That timestamp only prevents sending the reminder twice. It is
 not the truth: an invoice is overdue because of its dates and payments, whether or not the job has run.
@@ -172,3 +227,81 @@ never `CURRENT_DATE`, so tests can freeze time. Money stays in integer cents. Th
 | Sales | issued invoices with `issue_date` in `[from, to]` (both inclusive; default = current month; max 2 years), grouped by `date_trunc('month', issue_date)`. Billed = `SUM(total)`, collected = `SUM(amount_paid)` of those same invoices (so a payment is attributed to the invoice's issue month, not its payment date), outstanding = billed - collected; plus a grand total row |
 | Outstanding | issued, status not paid, balance > 0; filters: customer (tenant-scoped `exists`), overdue only. Aging by `today - due_date`: Current (<= 0, includes due today), 1-30, 31-60, 61-90, 90+ (> 90), one `FILTER` query; list ordered by due date, paginated, customer eager loaded |
 | Customer summary | `customers LEFT JOIN invoices` (issued, optional `issue_date` range) `GROUP BY customer`: count, billed, paid, balance, overdue (unpaid balance with `due_date < today`). Sort column and direction come from a whitelist (validation rejects anything else). Customers with no invoices show zeros; archived customers only appear if they have invoices in range |
+
+## Performance
+
+Measured on the **test database** (`saas_platform_testing`, PostgreSQL 18 in Docker, Windows host, `APP_ENV=local`,
+Redis cache, strict mode on). The dev database was never touched.
+
+**Data (per tenant, 2 tenants):** about 515 customers, 5,060 invoices, 15,400 items, 4,700 payments (about 140 voided
+per tenant), spread over the last 24 months. Per tenant about 3,200 paid, 900 unpaid, 450 partial, 230 draft, 215 void,
+and about 1,200 overdue invoices (computed). `PerformanceSeeder` builds arrays in PHP and writes them with chunked bulk
+`DB::table()->insert()` (1,000 rows per statement); invoice ids are reserved with one `nextval(...) FROM generate_series`
+statement so items and payments can reference them. It sets `tenant_id` on every row, uses `InvoiceCalculator::lineTotal()`
+for line totals, continues the gap-free per-tenant sequence, and runs in one transaction per tenant.
+**Seeder time: 9.3 s for both tenants** (about 50,000 rows in total), including artisan boot.
+
+**Consistency:** `php artisan app:check-consistency` runs 13 set-based SQL checks across all tenants and prints counts
+only (exit code 1 if any count is above 0): totals vs items, line totals, `amount_paid_cents` vs active payments,
+status vs amounts, overpaid, missing/extra numbers, sequence gaps, payments on non-issued invoices, payments before the
+issue date, and `tenant_id` mismatches (items vs invoice, payments vs invoice, invoice vs customer).
+Result after the performance seed: **all 13 checks 0**.
+
+### Timings (acme, ~5,000 invoices)
+
+"App time" is measured in-process (HTTP kernel, boot excluded, median of 5 warm runs; the "first" run includes
+framework warm-up). "Wall" is `curl` against the PHP built-in server **with OPcache enabled**, 5 runs (the plain
+`php artisan serve` without OPcache costs about 0.35 to 0.45 s per request for every route, even `/up`, so that number
+measures bootstrapping, not the application). "DB" is the sum of query times for the page.
+
+| Page | Queries | DB | App time (median) | Wall, OPcache |
+|---|---|---|---|---|
+| Dashboard, cold cache (all queries) | 5 | 29 ms | 46 ms (first run 244 ms) | not measured |
+| Dashboard, warm cache (Redis) | 0 | 0 ms | 6 ms | about 65 ms (floor `/up`: 30 ms) |
+| Customers (list / search / page 20) | 2 | 6 to 14 ms | 14 to 17 ms | 60 to 75 ms |
+| Invoices (list / overdue / deep page 200) | 4 | 10 to 12 ms | 39 to 56 ms | 85 to 140 ms |
+| Invoice show | 7 | 25 ms | 42 ms | 75 to 85 ms |
+| Payments (list / page 100 / filtered) | 4 | 13 to 16 ms | 16 to 30 ms | 70 to 150 ms |
+| Sales report (default / 2 years) | 2 | 5 to 12 ms | 13 to 21 ms | 65 to 120 ms |
+| Outstanding report (all / overdue) | 5 | 16 to 18 ms | 46 to 58 ms | 95 to 120 ms |
+| Customer summary report | 2 | 10 to 15 ms | 18 to 21 ms | 75 to 130 ms |
+
+Targets: every page under 300 ms (met, worst wall time about 150 ms), cached dashboard under 50 ms (met, 6 ms of
+application time). No lazy-loading exceptions: every page above returned 200 with `Model::shouldBeStrict()` on, and
+query counts do not grow with the page contents.
+
+### EXPLAIN (ANALYZE, BUFFERS) findings
+
+Every statement executes in under 6 ms; most are under 1 ms.
+
+- Filters, sorts and pagination use the composite indexes: `invoices (tenant_id, issue_date)` for the invoice list and
+  date range (backward index scan, the page is read in about 0.05 ms), `(tenant_id, state, status, due_date)` for the
+  overdue and paid filters and their counts (index only scans), `(tenant_id, customer_id)` for customer filters, the
+  customer invoice counts and the outstanding report, `payments (tenant_id, paid_at)` for the payments list and the
+  dashboard month sums, `payments (tenant_id, invoice_id)` and `invoice_items (invoice_id)` for the invoice page,
+  `customers (tenant_id, name)` for the customer list.
+- Remaining **Seq Scans are legitimate**: the dashboard `FILTER` aggregate, the status breakdown and the all-time
+  customer summary read about 90 % of the tenant's invoices (4,592 of about 10,100 rows in the table), and the unfiltered
+  payments count reads about half of the table; the planner is right that an index would not be cheaper. At this size
+  each costs 2 to 5 ms, and the dashboard result is cached per tenant anyway.
+- **No index was added**: no hot query was missing an index, so no new migration was needed.
+- Not a database problem but noted: `invoices/Index` loads the customer filter dropdown unpaginated
+  (`id, name` of all 515 customers, 0.7 ms, 515 rows in the page props). It is fine at this size; a search-as-you-type
+  picker would be the next step for much larger customer lists.
+
+### How to reproduce
+
+```bash
+# Use the TEST database only (the seeder adds data on top; run it right after a fresh migrate).
+# There is no .env.testing, so point the process at the test DB with environment variables:
+export DB_DATABASE=saas_platform_testing CACHE_PREFIX=perfcheck_
+php artisan migrate:fresh --seed --force
+php artisan db:seed --class=PerformanceSeeder --force   # ~500 customers / 5,000 invoices per tenant
+php artisan app:check-consistency                       # must print "0 bad rows"
+```
+
+For timings, log in as `admin@acme.test`, run the app with OPcache (`php -d zend_extension=opcache -d
+opcache.enable_cli=1 -S ...` from `public/` with Laravel's `server.php`) and time the pages with `curl -w '%{time_total}'`;
+for plans, capture the SQL with `DB::listen` and run `EXPLAIN (ANALYZE, BUFFERS)` on it. `php artisan test` rebuilds the
+test database (RefreshDatabase), which removes the performance data. For production, enable `config:cache`,
+`route:cache`, `view:cache` and OPcache (PLAN P11).

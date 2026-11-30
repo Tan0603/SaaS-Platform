@@ -23,7 +23,8 @@ export interface NavItem {
     items?: NavItem[];
 }
 
-export interface SharedData {
+// A type alias (not an interface) so it satisfies Inertia's PageProps index signature.
+export type SharedData = {
     name: string;
     quote: { message: string; author: string };
     auth: Auth;
@@ -36,7 +37,7 @@ export interface SharedData {
         defaults: Record<string, unknown>;
         routes: Record<string, string>;
     };
-}
+};
 
 export interface User {
     id: number;

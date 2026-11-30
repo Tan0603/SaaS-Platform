@@ -11,11 +11,11 @@ import type { BreadcrumbItem } from '@/types';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
 
-interface ItemInput {
+type ItemInput = {
     description: string;
     quantity: string;
     unit_price: string;
-}
+};
 
 interface InvoiceData {
     id: number;
@@ -120,11 +120,7 @@ const selectClass = 'h-9 w-full rounded-md border border-input bg-transparent px
 
             <FlashMessage />
 
-            <EmptyState
-                v-if="!customers.length"
-                title="You have no customers yet"
-                description="Add an active customer before creating an invoice."
-            >
+            <EmptyState v-if="!customers.length" title="You have no customers yet" description="Add an active customer before creating an invoice.">
                 <Button as-child>
                     <Link :href="route('customers.create')">Add customer</Link>
                 </Button>
@@ -165,7 +161,11 @@ const selectClass = 'h-9 w-full rounded-md border border-input bg-transparent px
                         <h2 class="text-lg font-semibold">Items</h2>
                         <InputError :message="form.errors.items" />
 
-                        <div v-for="(item, index) in form.items" :key="index" class="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_6rem_8rem_7rem_auto]">
+                        <div
+                            v-for="(item, index) in form.items"
+                            :key="index"
+                            class="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_6rem_8rem_7rem_auto]"
+                        >
                             <div class="grid gap-1">
                                 <Label :for="`description-${index}`">Description</Label>
                                 <Input :id="`description-${index}`" v-model="item.description" required />

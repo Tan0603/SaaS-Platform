@@ -47,8 +47,6 @@ class RecordPaymentAction
 
             $invoice->recalculatePaymentState();
 
-            // Phase 7: dispatch the optional "payment receipt" email after commit (idempotent per payment).
-
             return $payment;
         });
     }

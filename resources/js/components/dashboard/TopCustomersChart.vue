@@ -4,8 +4,8 @@ import { formatMoney, formatMoneyCompact } from '@/lib/format';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { computed } from 'vue';
 import { Bar } from 'vue-chartjs';
-import './chartSetup';
 import ChartCard from './ChartCard.vue';
+import './chartSetup';
 import type { TopCustomer } from './types';
 
 const props = defineProps<{ data: TopCustomer[] }>();
@@ -14,7 +14,14 @@ const theme = useChartTheme();
 
 const chartData = computed<ChartData<'bar'>>(() => ({
     labels: props.data.map((customer) => customer.name),
-    datasets: [{ label: 'Outstanding', data: props.data.map((customer) => customer.outstanding_cents), backgroundColor: theme.value.accent, borderRadius: 3 }],
+    datasets: [
+        {
+            label: 'Outstanding',
+            data: props.data.map((customer) => customer.outstanding_cents),
+            backgroundColor: theme.value.accent,
+            borderRadius: 3,
+        },
+    ],
 }));
 
 const options = computed<ChartOptions<'bar'>>(() => ({
@@ -47,7 +54,12 @@ const options = computed<ChartOptions<'bar'>>(() => ({
 </script>
 
 <template>
-    <ChartCard title="Top customers by outstanding balance" description="Unpaid balance on issued invoices, top 5" :empty="data.length === 0" empty-text="Nobody owes anything right now.">
+    <ChartCard
+        title="Top customers by outstanding balance"
+        description="Unpaid balance on issued invoices, top 5"
+        :empty="data.length === 0"
+        empty-text="Nobody owes anything right now."
+    >
         <Bar :data="chartData" :options="options" />
     </ChartCard>
 </template>
