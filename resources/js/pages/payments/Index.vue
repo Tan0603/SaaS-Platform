@@ -126,10 +126,17 @@ const selectClass = 'h-9 rounded-md border border-input bg-transparent px-3 text
                         </tr>
                     </thead>
                     <tbody>
-                        <tr v-for="payment in payments.data" :key="payment.id" class="border-b last:border-0" :class="{ 'text-muted-foreground': payment.voided }">
+                        <tr
+                            v-for="payment in payments.data"
+                            :key="payment.id"
+                            class="border-b last:border-0"
+                            :class="{ 'text-muted-foreground': payment.voided }"
+                        >
                             <td class="px-3 py-2">{{ payment.paid_at }}</td>
                             <td class="px-3 py-2">
-                                <Link :href="route('invoices.show', { invoice: payment.invoice_id })" class="underline">{{ payment.invoice_number ?? 'Draft' }}</Link>
+                                <Link :href="route('invoices.show', { invoice: payment.invoice_id })" class="underline">{{
+                                    payment.invoice_number ?? 'Draft'
+                                }}</Link>
                             </td>
                             <td class="px-3 py-2">{{ payment.customer }}</td>
                             <td class="px-3 py-2 capitalize">{{ payment.method.replace('_', ' ') }}</td>

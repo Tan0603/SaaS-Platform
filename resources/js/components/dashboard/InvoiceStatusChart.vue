@@ -4,8 +4,8 @@ import { formatMoney } from '@/lib/format';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { computed } from 'vue';
 import { Doughnut } from 'vue-chartjs';
-import './chartSetup';
 import ChartCard from './ChartCard.vue';
+import './chartSetup';
 import type { StatusSlice } from './types';
 
 const props = defineProps<{ data: StatusSlice[] }>();
@@ -47,7 +47,12 @@ const options = computed<ChartOptions<'doughnut'>>(() => ({
 </script>
 
 <template>
-    <ChartCard title="Invoices by status" description="Issued invoices, same grouping as the status badges" :empty="isEmpty" empty-text="No issued invoices yet.">
+    <ChartCard
+        title="Invoices by status"
+        description="Issued invoices, same grouping as the status badges"
+        :empty="isEmpty"
+        empty-text="No issued invoices yet."
+    >
         <Doughnut :data="chartData" :options="options" />
     </ChartCard>
 </template>

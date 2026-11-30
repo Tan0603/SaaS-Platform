@@ -4,8 +4,8 @@ import { formatMoney, formatMoneyCompact } from '@/lib/format';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { computed } from 'vue';
 import { Bar } from 'vue-chartjs';
-import './chartSetup';
 import ChartCard from './ChartCard.vue';
+import './chartSetup';
 import type { MonthlyChart } from './types';
 
 const props = defineProps<{ data: MonthlyChart }>();
@@ -44,7 +44,12 @@ const options = computed<ChartOptions<'bar'>>(() => ({
 </script>
 
 <template>
-    <ChartCard title="Invoiced vs collected" description="Last 12 months: issued invoices by issue date, payments by payment date" :empty="isEmpty" empty-text="No invoices or payments in the last 12 months.">
+    <ChartCard
+        title="Invoiced vs collected"
+        description="Last 12 months: issued invoices by issue date, payments by payment date"
+        :empty="isEmpty"
+        empty-text="No invoices or payments in the last 12 months."
+    >
         <Bar :data="chartData" :options="options" />
     </ChartCard>
 </template>

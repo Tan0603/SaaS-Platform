@@ -12,7 +12,7 @@ use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    /** Demo invoices per company, spread evenly over the last 12 months (the big performance seed is a later phase). */
+    /** Demo invoices per company, spread evenly over the last 12 months (the large volume seed is PerformanceSeeder). */
     public const INVOICES_PER_TENANT = 60;
 
     public const CUSTOMERS_PER_TENANT = 15;

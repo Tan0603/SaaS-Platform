@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import EmptyState from '@/components/EmptyState.vue';
 import InvoicedCollectedChart from '@/components/dashboard/InvoicedCollectedChart.vue';
 import InvoiceStatusChart from '@/components/dashboard/InvoiceStatusChart.vue';
 import TopCustomersChart from '@/components/dashboard/TopCustomersChart.vue';
 import type { DashboardCharts } from '@/components/dashboard/types';
+import EmptyState from '@/components/EmptyState.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import AppLayout from '@/layouts/AppLayout.vue';
@@ -32,9 +32,7 @@ const props = defineProps<{
 
 const breadcrumbs: BreadcrumbItem[] = [{ title: 'Dashboard', href: '/dashboard' }];
 
-const isEmpty = computed(
-    () => props.stats.outstanding_count + props.stats.paid_count + props.stats.month_payments_count === 0,
-);
+const isEmpty = computed(() => props.stats.outstanding_count + props.stats.paid_count + props.stats.month_payments_count === 0);
 
 const cards = computed(() => [
     {
@@ -92,7 +90,11 @@ usePoll(30_000, {
 
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex flex-col gap-4 p-4">
-            <EmptyState v-if="isEmpty" title="No invoices yet" description="Add a customer, then create your first invoice. Your numbers will show up here.">
+            <EmptyState
+                v-if="isEmpty"
+                title="No invoices yet"
+                description="Add a customer, then create your first invoice. Your numbers will show up here."
+            >
                 <div class="flex gap-2">
                     <Button as-child variant="outline"><Link :href="route('customers.create')">Add customer</Link></Button>
                     <Button as-child><Link :href="route('invoices.create')">Create invoice</Link></Button>

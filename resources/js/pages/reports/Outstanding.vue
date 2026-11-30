@@ -83,6 +83,10 @@ const selectClass = 'h-9 rounded-md border border-input bg-transparent px-3 text
             <h1 class="text-xl font-semibold">Outstanding Invoice Report</h1>
             <p class="text-sm text-muted-foreground">Issued invoices with a balance, aged by days past the due date. "Current" means not yet due.</p>
 
+            <div v-if="loadError" role="alert" class="rounded-md border border-red-300 bg-red-50 px-4 py-2 text-sm text-red-800">
+                The report could not be loaded. Check the filters and try again.
+            </div>
+
             <div class="flex flex-wrap items-start gap-3">
                 <label class="grid gap-1 text-sm">
                     Customer
